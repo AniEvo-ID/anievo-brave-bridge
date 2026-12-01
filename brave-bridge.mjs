@@ -23,7 +23,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.7";
+const VERSION = "2.6.8";
 const PROTOCOL = 2;
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
@@ -67,7 +67,7 @@ const EXT_HINT =
     "(kalau baru update file extension: klik Reload di kartu extension-nya).";
 
 // ---------------------------------------------------------------- config
-const DEFAULT_CONFIG = { defaultGroup: "Antigravity", defaultColor: "purple", guard: true, extId: null };
+const DEFAULT_CONFIG = { defaultGroup: "AniEvo-Bridge", defaultColor: "purple", guard: true, extId: null };
 
 function loadConfig(create = false) {
     let cfg = {};
@@ -79,6 +79,11 @@ function loadConfig(create = false) {
         }
     }
     let changed = false;
+    // Default lama (<= 2.6.7) ikut pindah ke nama baru; nama custom dibiarkan.
+    if (cfg.defaultGroup === "Antigravity") {
+        cfg.defaultGroup = DEFAULT_CONFIG.defaultGroup;
+        changed = true;
+    }
     for (const [k, v] of Object.entries(DEFAULT_CONFIG)) {
         if (!(k in cfg)) {
             cfg[k] = v;
@@ -333,7 +338,7 @@ function startServer() {
             if (!extAlive() && !(await waitExt(waitMs))) return send(res, 503, { ok: false, error: EXT_HINT, hint: EXT_DIR });
 
             // Default tab group + isolasi per sesi (--session <id> -> "<defaultGroup>-<id>") + guard.
-            const baseGroup = cfg.defaultGroup || "Antigravity";
+            const baseGroup = cfg.defaultGroup || "AniEvo-Bridge";
             const sess = cleanSession(f.session);
             const sessGroup = sess ? `${baseGroup}-${sess}` : baseGroup;
             const createsNewTab = lc === "open" || lc === "new" || (lc === "goto" && (f.new === true || f.new === "true"));
@@ -632,7 +637,7 @@ Info:
   window [--state normal|maximized|minimized|fullscreen] [--width W] [--height H]
 
 Tab (default: tab baru dibuka di BACKGROUND -> fokus user tidak pindah; --foreground untuk langsung aktif.
-     Tab baru masuk group "Antigravity" (atau "Antigravity-<id>" dengan --session <id>); --no-group untuk skip):
+     Tab baru masuk group "AniEvo-Bridge" (atau "AniEvo-Bridge-<id>" dengan --session <id>); --no-group untuk skip):
   new [url] | open <url> | goto <url> --new | goto <url> --tabId N
   close [tabId] | activate <tabId> | reload [--hard] | back | forward
   close-group ["Nama"] [--all-sessions]       # tanpa nama = group sesi aktif; --all-sessions = semua sesi
@@ -677,7 +682,7 @@ Console & network (CDP, Brave tampilkan bar "debugging" selama capture):
   console [--level error|warning|log] [--last N] [--clear] [--all]   # --all = ikut log extension lain
   net [--filter str] [--failed] [--last N] [--clear] | net --body <requestId>
 
-Guard: aksi yang mengubah tab di luar group "Antigravity" (atau sesi lain) ditolak kecuali --force.
+Guard: aksi yang mengubah tab di luar group "AniEvo-Bridge" (atau sesi lain) ditolak kecuali --force.
 Global: --tabId N  --session <id> (atau env BRAVE_BRIDGE_SESSION)  --timeout ms  --json`);
 }
 

@@ -45,6 +45,21 @@ function findBrowser() {
     return candidates.find((p) => p && existsSync(p)) || null;
 }
 
+async function evalPopup(profileDir, expression) {
+    const port = readFileSync(path.join(profileDir, "DevToolsActivePort"), "utf8").split("\n")[0];
+    const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+    const ws = new WebSocket(targets.find((x) => x.url.endsWith("/popup.html")).webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    const send = (method, params) => new Promise((res) => {
+        ws.onmessage = (e) => res(JSON.parse(e.data).result);
+        ws.send(JSON.stringify({ id: 1, method, params }));
+    });
+    const out = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (process.env.BB_POPUP_SHOT) writeFileSync(process.env.BB_POPUP_SHOT, Buffer.from((await send("Page.captureScreenshot", {})).data, "base64"));
+    ws.close();
+    return out.result.value;
+}
+
 function createFixtureServer(bridgePort) {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BB Fixture</title>
 <style>body{font-family:sans-serif;padding:16px} .tall{height:2000px} #menu{display:none;padding:4px;border:1px solid #888}</style>
@@ -163,6 +178,7 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
     };
     delete env.BRAVE_BRIDGE_SESSION;
 
+    writeFileSync(configPath, JSON.stringify({ defaultGroup: "Antigravity" })); // config lama harus termigrasi
     const fixture = await createFixtureServer(bridgePort);
     const serverLogs = [];
     const serverProc = spawn(process.execPath, [BRIDGE, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -286,6 +302,7 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         "--disable-default-apps",
         "--disable-sync",
         "--disable-popup-blocking",
+        "--remote-debugging-port=0", // dipakai test untuk membaca popup (halaman extension tidak bisa di-inject)
         "--window-size=1280,800",
     ];
     if (process.platform === "linux") browserArgs.push("--no-sandbox");
@@ -324,7 +341,7 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
 
         const opened = JSON.parse((await cli(["new", `${fixture.url}/`, "--json"])).out);
         const tab = String(opened.tabId);
-        assert.equal(opened.group, "Antigravity");
+        assert.equal(opened.group, "AniEvo-Bridge");
 
         const tabs1 = JSON.parse((await cli(["tabs", "--json"])).out);
         assert.equal(tabs1.find((x) => x.id === opened.tabId).active, false, "new agent tab must open in background");
@@ -481,6 +498,18 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         const popEval = await cli(["eval", "1+1", "--tabId", String(popTab.tabId)]);
         assert.notEqual(popEval.code, 0);
 
+        // Popup: group bisa di-expand, tab & group punya umur (dicatat persis, tanpa "≥").
+        const rows = await evalPopup(profileDir, `(async () => {
+            for (let i = 0; i < 50 && !document.querySelector(".grp-left"); i++) await new Promise((r) => setTimeout(r, 100));
+            const hiddenBefore = document.querySelector(".tab-list").hidden;
+            document.querySelector(".grp-left").click();
+            return { hiddenBefore, hiddenAfter: document.querySelector(".tab-list").hidden, group: document.querySelector(".grp").innerText, tabs: [...document.querySelectorAll(".tab-list li")].map((li) => li.innerText) };
+        })()`);
+        assert.equal(rows.hiddenBefore, true);
+        assert.equal(rows.hiddenAfter, false);
+        assert.match(rows.group, /AniEvo-Bridge[\s\S]*<1m/);
+        assert.ok(rows.tabs.some((x) => /BB Fixture\s*<1m/.test(x)), rows.tabs.join("|"));
+
         // capture di tab user ditolak.
         assert.match((await cli(["capture", "start", "--tabId", String(userTabId)])).err, /GUARD/);
 
@@ -501,14 +530,14 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.match((await cli(["close-group", "Kerjaan", "--force"])).out, /ditutup 1 tab/);
 
         const closed = await cli(["close-group"]);
-        assert.match(closed.out, /Group "Antigravity": ditutup 3 tab/);
+        assert.match(closed.out, /Group "AniEvo-Bridge": ditutup 3 tab/);
     });
 
     await t.test("per-session tab groups isolate parallel agents", async () => {
         const a = JSON.parse((await cli(["new", `${fixture.url}/`, "--session", "alpha", "--json"])).out);
         const b = JSON.parse((await cli(["new", `${fixture.url}/`, "--json"], { BRAVE_BRIDGE_SESSION: "beta" })).out);
-        assert.equal(a.group, "Antigravity-alpha");
-        assert.equal(b.group, "Antigravity-beta");
+        assert.equal(a.group, "AniEvo-Bridge-alpha");
+        assert.equal(b.group, "AniEvo-Bridge-beta");
 
         // Cross-session mutation is blocked.
         const cross = await cli(["scroll", "+0", "--tabId", String(b.tabId), "--session", "alpha"]);
@@ -570,7 +599,7 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.equal(tools.length, 33);
 
         const opened = JSON.parse((await call("browser_open", { url: `${fixture.url}/`, session: "mcp1" })).content[0].text);
-        assert.equal(opened.group, "Antigravity-mcp1");
+        assert.equal(opened.group, "AniEvo-Bridge-mcp1");
         const tabId = opened.tabId;
 
         const snap = (await call("browser_snapshot", { tabId })).content[0].text;

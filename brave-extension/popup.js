@@ -17,6 +17,32 @@ function setToast(txt) {
     $("toast").textContent = txt || "";
 }
 
+const expanded = new Set(); // judul group yang sedang dibuka
+
+function fmtAge(ms) {
+    const m = Math.floor(ms / 60000);
+    if (m < 1) return "<1m";
+    if (m < 60) return `${m}m`;
+    if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
+    return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+}
+
+// "≥" = sudah terbuka sebelum extension mencatatnya.
+function ageEl(age) {
+    const el = document.createElement("span");
+    el.className = "age";
+    if (!age) return el;
+    el.dataset.at = age.at;
+    el.dataset.prefix = age.approx ? "≥ " : "";
+    if (age.approx) el.title = "Sudah terbuka sebelum dicatat; umur aslinya lebih lama";
+    el.textContent = el.dataset.prefix + fmtAge(Date.now() - age.at);
+    return el;
+}
+
+setInterval(() => {
+    for (const el of document.querySelectorAll(".age[data-at]")) el.textContent = el.dataset.prefix + fmtAge(Date.now() - Number(el.dataset.at));
+}, 10000);
+
 async function refresh() {
     const st = await send({ type: "popup-state" }).catch(() => null);
     if (!st || !st.ok) {
@@ -63,8 +89,13 @@ async function refresh() {
         const row = document.createElement("div");
         row.className = "grp";
 
-        const left = document.createElement("div");
+        const left = document.createElement("button");
         left.className = "grp-left";
+        left.setAttribute("aria-expanded", String(expanded.has(g.title)));
+
+        const caret = document.createElement("span");
+        caret.className = "caret";
+        caret.textContent = expanded.has(g.title) ? "▼" : "▶";
 
         const sw = document.createElement("span");
         sw.className = "swatch";
@@ -78,7 +109,7 @@ async function refresh() {
         cnt.className = "grp-count";
         cnt.textContent = `(${g.count})`;
 
-        left.append(sw, name, cnt);
+        left.append(caret, sw, name, cnt);
 
         const btn = document.createElement("button");
         btn.className = "grp-close";
@@ -90,8 +121,29 @@ async function refresh() {
             await refresh();
         });
 
-        row.append(left, btn);
-        list.appendChild(row);
+        const tabList = document.createElement("ul");
+        tabList.className = "tab-list";
+        tabList.hidden = !expanded.has(g.title);
+        for (const t of g.tabs) {
+            const li = document.createElement("li");
+            const title = document.createElement("span");
+            title.className = "tab-title";
+            title.textContent = t.title;
+            title.title = t.title;
+            li.append(title, ageEl(t.age));
+            tabList.appendChild(li);
+        }
+
+        left.addEventListener("click", () => {
+            const open = !expanded.delete(g.title);
+            if (open) expanded.add(g.title);
+            tabList.hidden = !open;
+            caret.textContent = open ? "▼" : "▶";
+            left.setAttribute("aria-expanded", String(open));
+        });
+
+        row.append(left, ageEl(g.since), btn);
+        list.append(row, tabList);
     }
 }
 

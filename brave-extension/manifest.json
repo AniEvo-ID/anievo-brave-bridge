@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "AniEvo Brave Bridge",
-    "version": "2.6.7",
+    "version": "2.6.8",
     "description": "Bridge lokal buat kontrol Brave yang lagi jalan (tanpa close/relaunch). Konek via WebSocket ke ws://127.0.0.1:8787 (cuma localhost).",
     "minimum_chrome_version": "116",
     "icons": {
@@ -16,7 +16,8 @@
         "scripting",
         "alarms",
         "debugger",
-        "webNavigation"
+        "webNavigation",
+        "storage"
     ],
     "host_permissions": [
         "<all_urls>"

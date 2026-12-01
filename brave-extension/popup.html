@@ -89,13 +89,19 @@
     .grp {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      gap: 8px;
       padding: 6px 8px;
       border-radius: 7px;
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid rgba(255, 255, 255, 0.05);
     }
-    .grp-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .grp-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .caret { font-size: 8px; width: 9px; flex: none; color: var(--muted); }
+    .age { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+    .tab-list { list-style: none; margin: -3px 0 0; padding: 0 8px 0 24px; }
+    .tab-list[hidden] { display: none; }
+    .tab-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 11.5px; }
+    .tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .swatch { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--accent); }
     .grp-name { font-weight: 550; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .grp-count { font-size: 11px; color: var(--muted); }
