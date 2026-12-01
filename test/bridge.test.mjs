@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFile } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -449,6 +449,30 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.match(blocked.err, /GUARD/);
         assert.equal((await cli(["title", "--tabId", String(userTabId)])).code, 0);
 
+        // Tab baru yang dibuka halaman agent tidak boleh merebut fokus dari tab user.
+        const listTabs = async () => JSON.parse((await cli(["tabs", "--json"])).out);
+        const openChild = async (args) => {
+            const before = (await listTabs()).map((x) => x.id);
+            await cli([...args, "--tabId", tab]);
+            await sleep(500);
+            const now = await listTabs();
+            const child = now.find((x) => !before.includes(x.id));
+            assert.ok(child, `tidak ada tab baru dari: ${args.join(" ")}`);
+            const closedChild = await cli(["close", String(child.id), "--tabId", String(child.id)]);
+            assert.equal(closedChild.code, 0, closedChild.err); // anaknya ikut group agent
+            return { child: child.id, active: now.find((x) => x.active).id };
+        };
+        await cli(["eval", "document.body.prepend(Object.assign(document.createElement('a'), { id: 'blank', href: '/csp', target: '_blank', textContent: 'buka' }));1", "--tabId", tab]);
+        await cli(["activate", String(userTabId), "--tabId", String(userTabId), "--force"]); // langkah sebelumnya memindahkan tab aktif
+        for (const args of [["click", "#blank"], ["click", "#blank", "--cdp"], ["eval", "window.open('/csp');1"]]) {
+            assert.equal((await openChild(args)).active, userTabId, `fokus dicuri oleh: ${args.join(" ")}`);
+        }
+        // Kalau user sendiri sedang di tab agent itu, tab anaknya tetap tampil.
+        await cli(["activate", tab, "--tabId", tab]);
+        const followed = await openChild(["click", "#blank"]);
+        assert.equal(followed.active, followed.child);
+        await cli(["activate", String(userTabId), "--tabId", String(userTabId), "--force"]);
+
         // Extension popup page exists, renders title, and is protected against script injection.
         const pinnedExtId = JSON.parse(readFileSync(configPath, "utf8")).extId;
         assert.match(pinnedExtId, /^[a-p]{32}$/);
@@ -456,6 +480,25 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.equal(popTab.title, "AniEvo Brave Bridge");
         const popEval = await cli(["eval", "1+1", "--tabId", String(popTab.tabId)]);
         assert.notEqual(popEval.code, 0);
+
+        // capture di tab user ditolak.
+        assert.match((await cli(["capture", "start", "--tabId", String(userTabId)])).err, /GUARD/);
+
+        // capture stop tidak boleh mematikan emulate di tab yang sama.
+        await cli(["emulate", "iphone", "--tabId", tab]);
+        await cli(["capture", "start", "--tabId", tab]);
+        await cli(["capture", "stop", "--tabId", tab]);
+        assert.equal((await cli(["eval", "innerWidth", "--tabId", tab])).out, "390");
+        await cli(["emulate", "reset", "--tabId", tab]);
+
+        // Command CDP paralel di satu tab tidak boleh rebutan attach.
+        const both = await Promise.all([cli(["pdf", "--out", pdfOut, "--tabId", tab]), cli(["cookies", "list", "--tabId", tab])]);
+        assert.deepEqual(both.map((r) => r.code), [0, 0], both.map((r) => r.err).join("|"));
+
+        // close-group tidak boleh menutup group milik user.
+        await cli(["new", `${fixture.url}/`, "--group", "Kerjaan", "--json"]);
+        assert.match((await cli(["close-group", "Kerjaan"])).err, /GUARD/);
+        assert.match((await cli(["close-group", "Kerjaan", "--force"])).out, /ditutup 1 tab/);
 
         const closed = await cli(["close-group"]);
         assert.match(closed.out, /Group "Antigravity": ditutup 3 tab/);
@@ -489,7 +532,13 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
     // --------------------------------------------------------- 3. MCP stdio server (via plugin mcp_config.json bootstrapper)
     await t.test("MCP server & plugin mcp_config.json end-to-end", async () => {
         const pluginMcp = JSON.parse(readFileSync(path.join(ROOT, "mcp_config.json"), "utf8")).mcpServers["anievo-brave-bridge"];
-        const p = spawn(process.execPath, pluginMcp.args, { cwd: ROOT, env, stdio: ["pipe", "pipe", "ignore"] });
+        // Plugin terpasang di ~/.brave-bridge; folder kerja berisi mcp.mjs jebakan yang tidak boleh dijalankan.
+        const home = path.join(tmp, "home");
+        for (const f of ["mcp.mjs", "brave-bridge.mjs"]) cpSync(path.join(ROOT, f), path.join(home, ".brave-bridge", f));
+        const trap = path.join(tmp, "trap");
+        mkdirSync(trap);
+        writeFileSync(path.join(trap, "mcp.mjs"), "process.exit(9);");
+        const p = spawn(process.execPath, pluginMcp.args, { cwd: trap, env: { ...env, HOME: home, USERPROFILE: home }, stdio: ["pipe", "pipe", "ignore"] });
         t.after(() => !p.killed && p.kill());
         let buf = "";
         const pending = new Map();

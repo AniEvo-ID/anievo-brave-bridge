@@ -18,7 +18,7 @@ const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple"
 const MUTATING = new Set([
     "goto", "reload", "back", "forward", "close", "click", "dblclick", "rightclick", "drag",
     "hover", "fill", "type", "select", "check", "uncheck", "key", "scroll", "eval", "upload",
-    "focus", "dialog", "cookies", "storage", "emulate",
+    "focus", "dialog", "cookies", "storage", "emulate", "capture",
 ]);
 
 const DEVICES = {
@@ -96,6 +96,28 @@ async function groupTitleOf(tab) {
 }
 
 const isAgentGroupTitle = (title, base) => title === base || (typeof title === "string" && title.startsWith(base + "-"));
+
+// Halaman di tab agent yang membuka tab baru (target=_blank / window.open) membuat tab itu aktif: kembalikan tab user.
+// shortcut: hanya tab di window yang sama dan group dasar "Antigravity" (sama dengan popup); window popup terpisah belum ditangani.
+const activeTabs = new Map(); // windowId -> { now, before }
+const setActive = ({ tabId, windowId }) => {
+    const a = activeTabs.get(windowId);
+    if (a?.now !== tabId) activeTabs.set(windowId, { now: tabId, before: a?.now });
+};
+chrome.tabs.query({ active: true }).then((ts) => ts.forEach((t) => activeTabs.has(t.windowId) || setActive({ tabId: t.id, windowId: t.windowId })));
+chrome.tabs.onActivated.addListener(setActive);
+// webNavigation, bukan tab.openerTabId: openerTabId menunjuk tab yang sedang aktif, bukan tab yang mengklik.
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const a = tab && activeTabs.get(tab.windowId);
+    const prev = a?.now === tabId ? a.before : a?.now;
+    // Kalau user sedang melihat tab asalnya, itu klik user sendiri: biarkan.
+    if (!prev || prev === sourceTabId) return;
+    const source = await chrome.tabs.get(sourceTabId).catch(() => null);
+    if (source && isAgentGroupTitle(await groupTitleOf(source), "Antigravity")) {
+        await chrome.tabs.update(prev, { active: true }).catch(() => { });
+    }
+});
 
 // Tolak aksi yang mengubah tab milik user (di luar group bridge) atau tab sesi agent lain, kecuali --force.
 async function guard(cmd, tabId, flags) {
@@ -198,15 +220,23 @@ const dbg = new Map(); // tabId -> { persistent, console: [], net: Map }
 const MAX_CONSOLE = 1000;
 const MAX_NET = 500;
 
+// Command berjalan paralel: attach yang sedang jalan dipakai bareng, bukan diulang.
+const attaching = new Map(); // tabId -> Promise
+
 async function attach(tabId) {
     if (dbg.has(tabId)) return dbg.get(tabId);
+    if (!attaching.has(tabId)) attaching.set(tabId, doAttach(tabId).finally(() => attaching.delete(tabId)));
+    return attaching.get(tabId);
+}
+
+async function doAttach(tabId) {
     await ensureInjectable(tabId);
     try {
         await chrome.debugger.attach({ tabId }, "1.3");
     } catch (e) {
         throw bad(`Gagal attach debugger ke tab ${tabId}: ${e.message}. (DevTools sedang terbuka di tab itu?)`);
     }
-    const s = { persistent: false, emulating: false, dialogMode: null, dialogPrompt: undefined, dialogs: [], console: [], net: new Map() };
+    const s = { users: 0, persistent: false, emulating: false, dialogMode: null, dialogPrompt: undefined, dialogs: [], console: [], net: new Map() };
     dbg.set(tabId, s);
     return s;
 }
@@ -218,15 +248,21 @@ async function detach(tabId) {
 
 const keepDebugger = (s) => !!(s && (s.persistent || s.dialogMode || s.emulating));
 
+// Detach hanya kalau tidak ada command yang masih memakai dan tidak ada mode yang menahan.
+async function release(tabId) {
+    const s = dbg.get(tabId);
+    if (s && !s.users && !keepDebugger(s)) await detach(tabId);
+}
+
 async function withDebugger(tabId, fn) {
-    const had = dbg.has(tabId);
-    await attach(tabId);
+    const s = await attach(tabId);
+    s.users++;
     const send = (m, p) => chrome.debugger.sendCommand({ tabId }, m, p || {});
     try {
         return await fn(send);
     } finally {
-        const s = dbg.get(tabId);
-        if (!had && !keepDebugger(s)) await detach(tabId);
+        s.users--;
+        await release(tabId);
     }
 }
 
@@ -257,7 +293,7 @@ chrome.debugger.onEvent.addListener((src, method, p) => {
                     ...(promptText !== undefined ? { promptText: String(promptText) } : {}),
                 })
                 .then(() => {
-                    if (once && !keepDebugger(s)) detach(src.tabId);
+                    if (once) release(src.tabId);
                 })
                 .catch(() => { });
         }
@@ -657,6 +693,15 @@ async function handle(cmd, params = {}) {
             const title = String(args[0] || flags.group || "");
             if (!allSess && !title) throw bad('Butuh nama group: close-group "Nama"');
             const groups = await chrome.tabGroups.query({}).catch(() => []);
+            // Group milik user / sesi lain cuma boleh ditutup dengan --force. (Popup tidak kirim __guard.)
+            if (!allSess && truthy(flags.__guard) && !truthy(flags.force)) {
+                if (!isAgentGroupTitle(title, base)) {
+                    throw bad(`GUARD: group "${title}" bukan group agent ("${base}" / "${base}-*"). Tambah --force kalau user memang minta.`);
+                }
+                if (flags.__sessionGroup && title !== String(flags.__sessionGroup)) {
+                    throw bad(`GUARD: group "${title}" milik sesi lain, bukan sesi aktif ("${flags.__sessionGroup}"). Tambah --force.`);
+                }
+            }
             const matchTitle = (t) => (allSess ? isAgentGroupTitle(t, base) : t === title);
             const gids = new Set(groups.filter((g) => matchTitle(g.title)).map((g) => g.id));
             const targets = (await chrome.tabs.query({}))
@@ -714,7 +759,12 @@ async function handle(cmd, params = {}) {
 
         case "close": {
             const id = flags.tabId !== undefined ? Number(flags.tabId) : args[0] !== undefined ? Number(args[0]) : await activeTabId();
-            await guard(cmd, id, flags);
+            if (flags.__mineGroup !== undefined) {
+                // close-mine: tab yang sudah dipindah user dari group asalnya dibiarkan.
+                if ((await groupTitleOf(await chrome.tabs.get(id))) !== flags.__mineGroup) {
+                    throw bad("Tab sudah dipindah dari group asalnya, dilewati.");
+                }
+            } else await guard(cmd, id, flags);
             if (dbg.has(id)) await detach(id);
             await chrome.tabs.remove(id);
             return { closed: id };
@@ -977,7 +1027,7 @@ async function handle(cmd, params = {}) {
                 if (s) {
                     s.dialogMode = null;
                     s.dialogPrompt = undefined;
-                    if (!keepDebugger(s)) await detach(id);
+                    await release(id);
                 }
                 return { ok: true, tabId: id, mode: null };
             }
@@ -1072,7 +1122,7 @@ async function handle(cmd, params = {}) {
                     await send("Emulation.setEmulatedMedia", { features: [] });
                     await send("Emulation.setUserAgentOverride", { userAgent: "" });
                     s.emulating = false;
-                    if (!keepDebugger(s)) await detach(id);
+                    await release(id);
                 }
                 return { ok: true, tabId: id, emulating: false };
             }
@@ -1125,7 +1175,7 @@ async function handle(cmd, params = {}) {
 
         case "capture": {
             const sub = String(args[0] || "status");
-            const id = await tabIdOf(flags);
+            const id = sub === "status" ? await tabIdOf(flags) : await target();
             if (sub === "start") {
                 const s = await attach(id);
                 s.persistent = true;
@@ -1136,7 +1186,13 @@ async function handle(cmd, params = {}) {
                 return { capturing: true, tabId: id, note: "Brave menampilkan bar debugging sampai `capture stop`." };
             }
             if (sub === "stop") {
-                await detach(id);
+                const s = dbg.get(id);
+                if (s) {
+                    s.persistent = false;
+                    s.console.length = 0;
+                    s.net.clear();
+                    await release(id);
+                }
                 return { capturing: false, tabId: id };
             }
             const s = dbg.get(id);

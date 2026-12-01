@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.6";
+const VERSION = "2.6.7";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
 const BASE = `http://127.0.0.1:${PORT}`;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -402,7 +402,6 @@ const TOOLS = [
     {
         name: "browser_pdf",
         description: "Export a tab to a vector PDF file in the background via CDP without stealing focus. Returns the saved file path.",
-        readOnly: true,
         inputSchema: obj({
             tabId: S.tabId,
             landscape: { type: "boolean" },

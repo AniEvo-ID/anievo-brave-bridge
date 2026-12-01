@@ -23,7 +23,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.6";
+const VERSION = "2.6.7";
 const PROTOCOL = 2;
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
@@ -353,7 +353,7 @@ function startServer() {
                 const closed = [];
                 const failed = [];
                 for (const t of items) {
-                    const r = await relay("close", [t.id], { tabId: t.id, force: true }, timeout);
+                    const r = await relay("close", [t.id], { tabId: t.id, __mineGroup: t.group }, timeout);
                     if (r.ok) {
                         mine.delete(String(t.id));
                         closed.push(t.id);
@@ -366,7 +366,7 @@ function startServer() {
             if (out.ok) {
                 const r = out.result;
                 if (createsNewTab && r && r.tabId !== undefined) {
-                    mine.set(String(r.tabId), { id: r.tabId, url: r.url || "", title: r.title || "", groupId: r.groupId ?? null, at: Date.now() });
+                    mine.set(String(r.tabId), { id: r.tabId, url: r.url || "", title: r.title || "", groupId: r.groupId ?? null, group: r.group ?? null, at: Date.now() });
                 }
                 if (lc === "close" && r && r.closed !== undefined) mine.delete(String(r.closed));
                 if ((lc === "close-group" || lc === "closegroup") && r && Array.isArray(r.closed)) r.closed.forEach((id) => mine.delete(String(id)));
