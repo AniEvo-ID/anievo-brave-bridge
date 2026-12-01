@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.7";
+const VERSION = "2.6.8";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
 const BASE = `http://127.0.0.1:${PORT}`;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -108,7 +108,7 @@ const S = {
     trusted: { type: "boolean", description: "Use CDP for trusted input (event.isTrusted=true). Works in background tabs; shows Brave's debugging bar briefly." },
     session: {
         type: "string",
-        description: 'Optional session id (e.g. "w1") to isolate tabs in group "Antigravity-<session>" when multiple agents run in parallel.',
+        description: 'Optional session id (e.g. "w1") to isolate tabs in group "AniEvo-Bridge-<session>" when multiple agents run in parallel.',
     },
 };
 const obj = (props, required = []) => ({ type: "object", properties: props, required, additionalProperties: false });
@@ -149,7 +149,7 @@ const TOOLS = [
     {
         name: "browser_open",
         description:
-            'Open URL in a NEW tab inside the agent tab group (default "Antigravity", or "Antigravity-<session>" when session is set), in the BACKGROUND so the user keeps their current tab. Returns tabId — pass it to every other tool.',
+            'Open URL in a NEW tab inside the agent tab group (default "AniEvo-Bridge", or "AniEvo-Bridge-<session>" when session is set), in the BACKGROUND so the user keeps their current tab. Returns tabId — pass it to every other tool.',
         inputSchema: obj(
             { url: { type: "string" }, session: S.session, foreground: { type: "boolean", description: "Activate the tab (only if the user asks)." } },
             ["url"]
@@ -506,7 +506,7 @@ const TOOLS = [
     {
         name: "browser_close_group",
         description:
-            'Close ALL tabs in the agent tab group (default "Antigravity", or "Antigravity-<session>" when session is set). Set allSessions=true to close every agent session group. User tabs are never touched.',
+            'Close ALL tabs in the agent tab group (default "AniEvo-Bridge", or "AniEvo-Bridge-<session>" when session is set). Set allSessions=true to close every agent session group. User tabs are never touched.',
         inputSchema: obj({ group: { type: "string" }, session: S.session, allSessions: { type: "boolean" } }),
         run: (a) => {
             const f = {};

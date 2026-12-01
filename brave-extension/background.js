@@ -95,10 +95,43 @@ async function groupTitleOf(tab) {
     return virtualGroups.get(tab.id) || null;
 }
 
+const AGENT_GROUP = "AniEvo-Bridge"; // sama dengan defaultGroup di brave-bridge.mjs
 const isAgentGroupTitle = (title, base) => title === base || (typeof title === "string" && title.startsWith(base + "-"));
 
+// Umur tab & group untuk popup. Satu key per item supaya event paralel tidak saling menimpa.
+const markAge = (key) => chrome.storage.local.set({ [key]: { at: Date.now(), approx: false } });
+const dropAge = (key) => chrome.storage.local.remove(key);
+chrome.tabs.onCreated.addListener((t) => markAge(`t:${t.id}`));
+chrome.tabs.onRemoved.addListener((id) => dropAge(`t:${id}`));
+chrome.tabs.onReplaced.addListener(async (added, removed) => {
+    // Tab yang di-discard bisa berganti id: umurnya ikut pindah.
+    const old = (await chrome.storage.local.get(`t:${removed}`))[`t:${removed}`];
+    if (old) await chrome.storage.local.set({ [`t:${added}`]: old });
+    await dropAge(`t:${removed}`);
+});
+chrome.tabGroups?.onCreated.addListener((g) => markAge(`g:${g.id}`));
+chrome.tabGroups?.onRemoved.addListener((g) => dropAge(`g:${g.id}`));
+
+// Yang sudah terbuka sebelum sempat dicatat: umur aslinya tidak diketahui (approx).
+async function seedAges() {
+    const [tabs, groups, known] = await Promise.all([
+        chrome.tabs.query({}),
+        chrome.tabGroups.query({}).catch(() => []),
+        chrome.storage.local.get(null),
+    ]);
+    const add = {};
+    for (const key of [...tabs.map((t) => `t:${t.id}`), ...groups.map((g) => `g:${g.id}`)]) {
+        if (!known[key]) add[key] = { at: Date.now(), approx: true };
+    }
+    await chrome.storage.local.set(add);
+    return { ...known, ...add };
+}
+chrome.runtime.onInstalled.addListener(seedAges);
+// Id tab/group dipakai ulang setelah browser restart, jadi catatan lama dibuang.
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.clear().then(seedAges));
+
 // Halaman di tab agent yang membuka tab baru (target=_blank / window.open) membuat tab itu aktif: kembalikan tab user.
-// shortcut: hanya tab di window yang sama dan group dasar "Antigravity" (sama dengan popup); window popup terpisah belum ditangani.
+// shortcut: hanya tab di window yang sama dan group dasar AGENT_GROUP (sama dengan popup); window popup terpisah belum ditangani.
 const activeTabs = new Map(); // windowId -> { now, before }
 const setActive = ({ tabId, windowId }) => {
     const a = activeTabs.get(windowId);
@@ -114,7 +147,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
     // Kalau user sedang melihat tab asalnya, itu klik user sendiri: biarkan.
     if (!prev || prev === sourceTabId) return;
     const source = await chrome.tabs.get(sourceTabId).catch(() => null);
-    if (source && isAgentGroupTitle(await groupTitleOf(source), "Antigravity")) {
+    if (source && isAgentGroupTitle(await groupTitleOf(source), AGENT_GROUP)) {
         await chrome.tabs.update(prev, { active: true }).catch(() => { });
     }
 });
@@ -122,7 +155,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
 // Tolak aksi yang mengubah tab milik user (di luar group bridge) atau tab sesi agent lain, kecuali --force.
 async function guard(cmd, tabId, flags) {
     if (!truthy(flags.__guard) || truthy(flags.force) || !MUTATING.has(cmd)) return;
-    const base = String(flags.__guardGroup || "Antigravity");
+    const base = String(flags.__guardGroup || AGENT_GROUP);
     const t = await chrome.tabs.get(tabId).catch(() => null);
     if (!t) throw bad(`Tab tidak ketemu: ${tabId}`);
     const title = await groupTitleOf(t);
@@ -678,7 +711,7 @@ async function handle(cmd, params = {}) {
                 };
             });
             if (truthy(flags["all-sessions"])) {
-                const base = String(flags.__guardGroup || "Antigravity");
+                const base = String(flags.__guardGroup || AGENT_GROUP);
                 out = out.filter((t) => isAgentGroupTitle(t.group, base));
             } else if (typeof flags.group === "string") {
                 out = out.filter((t) => t.group === flags.group);
@@ -689,7 +722,7 @@ async function handle(cmd, params = {}) {
         case "closegroup":
         case "close-group": {
             const allSess = truthy(flags["all-sessions"]);
-            const base = String(flags.__guardGroup || "Antigravity");
+            const base = String(flags.__guardGroup || AGENT_GROUP);
             const title = String(args[0] || flags.group || "");
             if (!allSess && !title) throw bad('Butuh nama group: close-group "Nama"');
             const groups = await chrome.tabGroups.query({}).catch(() => []);
@@ -1323,17 +1356,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!sender || sender.id !== chrome.runtime.id || !msg) return false;
     (async () => {
         if (msg.type === "popup-state") {
-            const base = "Antigravity";
+            const base = AGENT_GROUP;
             const tabs = await chrome.tabs.query({});
             const groups = await chrome.tabGroups.query({}).catch(() => []);
             const gmap = new Map(groups.map((g) => [g.id, { title: g.title, color: g.color }]));
+            const ages = await seedAges();
             const byGroup = new Map();
             for (const t of tabs) {
                 const info = t.groupId !== -1 && t.groupId !== undefined ? gmap.get(t.groupId) : null;
                 const title = (info && info.title) || virtualGroups.get(t.id) || null;
                 if (!isAgentGroupTitle(title, base)) continue;
-                const cur = byGroup.get(title) || { title, color: (info && info.color) || "purple", count: 0 };
+                const cur = byGroup.get(title) || { title, color: (info && info.color) || "purple", count: 0, since: null, tabs: [] };
                 cur.count++;
+                const age = ages[`t:${t.id}`];
+                cur.tabs.push({ title: t.title || t.url || `Tab ${t.id}`, age });
+                // Umur group asli; tanpa group asli (headless) pakai tab tertuanya.
+                const since = (info && ages[`g:${t.groupId}`]) || age;
+                if (since && (!cur.since || since.at < cur.since.at)) cur.since = since;
                 byGroup.set(title, cur);
             }
             return {
@@ -1363,7 +1402,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             return { ok: true, connected: !!(ws && ws.readyState === WebSocket.OPEN) };
         }
         if (msg.type === "popup-close-group") {
-            const flags = msg.all ? { "all-sessions": true, __guardGroup: "Antigravity" } : { group: msg.group, __guardGroup: "Antigravity" };
+            const flags = msg.all ? { "all-sessions": true, __guardGroup: AGENT_GROUP } : { group: msg.group, __guardGroup: AGENT_GROUP };
             return { ok: true, ...(await handle("close-group", { args: [], flags })) };
         }
         return { ok: false, error: "unknown message" };
