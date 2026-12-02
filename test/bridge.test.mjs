@@ -485,7 +485,10 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
             assert.equal((await openChild(args)).active, userTabId, `fokus dicuri oleh: ${args.join(" ")}`);
         }
         // Kalau user sendiri sedang di tab agent itu, tab anaknya tetap tampil.
-        await cli(["activate", tab, "--tabId", tab]);
+        const soft = await cli(["activate", tab, "--tabId", tab, "--json"]); // tanpa --force: agent tidak boleh pindah tab
+        assert.equal(soft.code, 0, soft.err);
+        assert.equal((await listTabs()).find((x) => x.active).id, userTabId, "activate dari agent memindahkan tab user");
+        await cli(["activate", tab, "--tabId", tab, "--force"]);
         const followed = await openChild(["click", "#blank"]);
         assert.equal(followed.active, followed.child);
         await cli(["activate", String(userTabId), "--tabId", String(userTabId), "--force"]);

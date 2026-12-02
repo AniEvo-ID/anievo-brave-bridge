@@ -193,7 +193,7 @@ Tab baru **selalu dibuka di background** dan semua command jalan tanpa ngaktifin
 |---|---|
 | Tab baru langsung aktif | `new <url> --foreground` |
 | Aktifkan tab agent sebentar lalu balikin fokus (buat situs yang butuh tab kelihatan) | `--activate` (di `shot`, `click/key/type/hover --cdp`) |
-| Pindah ke tab secara permanen | `activate <tabId>` |
+| Pindah ke tab secara permanen | `activate <tabId> --force` (tanpa `--force`, `activate` dari agent cuma bikin tab "fokus" lewat CDP, tab kamu tidak dipindah) |
 
 > [!NOTE]
 > Halaman di tab background bisa kena throttling timer dari browser (`setInterval` jadi minimal sekitar 1 detik). `waitFor` tetap responsif karena pakai `MutationObserver`.

@@ -262,7 +262,7 @@ New tabs open in the background, and commands (including trusted `--cdp` input a
 |---|---|
 | The new tab in front | `new <url> --foreground` |
 | Briefly activate, then return (for sites that need a visible tab) | `--activate` on `shot` or `--cdp` input |
-| Switch to a tab for good | `activate <tabId>` |
+| Switch to a tab for good | `activate <tabId> --force` (without `--force`, an agent's `activate` only keeps the tab "focused" via CDP and never moves your tab) |
 
 ## Toolbar popup
 
