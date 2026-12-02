@@ -18,7 +18,7 @@ const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple"
 const MUTATING = new Set([
     "goto", "reload", "back", "forward", "close", "click", "dblclick", "rightclick", "drag",
     "hover", "fill", "type", "select", "check", "uncheck", "key", "scroll", "eval", "upload",
-    "focus", "dialog", "cookies", "storage", "emulate", "capture",
+    "focus", "dialog", "cookies", "storage", "emulate", "capture", "activate",
 ]);
 
 const DEVICES = {
@@ -279,7 +279,7 @@ async function detach(tabId) {
     await chrome.debugger.detach({ tabId }).catch(() => { });
 }
 
-const keepDebugger = (s) => !!(s && (s.persistent || s.dialogMode || s.emulating));
+const keepDebugger = (s) => !!(s && (s.persistent || s.dialogMode || s.emulating || s.focusEmu));
 
 // Detach hanya kalau tidak ada command yang masih memakai dan tidak ada mode yang menahan.
 async function release(tabId) {
@@ -427,7 +427,7 @@ async function withInput(tabId, fn) {
         try {
             return await fn(send);
         } finally {
-            await send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => { });
+            if (!dbg.get(tabId)?.focusEmu) await send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => { });
         }
     });
 }
@@ -805,6 +805,18 @@ async function handle(cmd, params = {}) {
 
         case "activate": {
             const id = flags.tabId !== undefined ? Number(flags.tabId) : Number(args[0]);
+            await guard(cmd, id, flags);
+            // Agent (guard aktif) tidak boleh merebut tab/fokus user: tab dibuat "fokus" lewat CDP tanpa dipindah.
+            // Pindah beneran hanya dengan --force (user yang minta). Tab baru yang didahului ini tetap tersembunyi:
+            // situs yang butuh tab benar-benar kelihatan belum tertangani.
+            if (truthy(flags.__guard) && !truthy(flags.force)) {
+                await withDebugger(id, async (send) => {
+                    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+                    dbg.get(id).focusEmu = true;
+                });
+                const t = await chrome.tabs.get(id);
+                return { tabId: t.id, url: t.url, title: t.title, activated: false, note: "fokus emulasi saja, tab user tidak dipindah (pakai --force untuk pindah beneran)" };
+            }
             const t = await chrome.tabs.update(id, { active: true });
             await chrome.windows.update(t.windowId, { focused: true });
             return { tabId: t.id, url: t.url, title: t.title };
