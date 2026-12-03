@@ -648,7 +648,7 @@ async function shot(tabId, flags) {
             Promise.race([
                 send("Page.captureScreenshot", params),
                 sleep(Number(flags.shotTimeout || 6000)).then(() => {
-                    throw bad("Timeout screenshot tab background via CDP. Coba: shot --activate (tab diaktifkan sebentar).");
+                    throw bad("Timeout screenshot tab background via CDP. Coba: activate <tabId> dulu, lalu ulangi shot.");
                 }),
             ]);
         let r;
@@ -815,7 +815,7 @@ async function handle(cmd, params = {}) {
                     dbg.get(id).focusEmu = true;
                 });
                 const t = await chrome.tabs.get(id);
-                return { tabId: t.id, url: t.url, title: t.title, activated: false, note: "fokus emulasi saja, tab user tidak dipindah (pakai --force untuk pindah beneran)" };
+                return { tabId: t.id, url: t.url, title: t.title, activated: false, note: "tab dibuat fokus lewat emulasi dan ter-render di background; tab user tidak dipindah, jangan naikkan window" };
             }
             const t = await chrome.tabs.update(id, { active: true });
             await chrome.windows.update(t.windowId, { focused: true });

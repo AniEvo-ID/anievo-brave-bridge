@@ -256,11 +256,13 @@ node brave-bridge.mjs close-mine --dry-run              # tabs this server run c
 
 ### Staying in the background
 
+Your screen is locked against agents by default: `--foreground`, `--activate`, `activate --force` and `window --state/--width/...` are ignored or refused. A tab that asked for the foreground is kept "focused" through CDP instead. To allow them, set `"allowFocus": true` in `config.json`.
+
 New tabs open in the background, and commands (including trusted `--cdp` input and screenshots) run without activating them. When a page in an agent tab opens a new tab (`target="_blank"` or `window.open`), the tab you were on is re-activated. You may see a brief flicker. If you are looking at that agent tab yourself, nothing is switched.
 
 | You want | Use |
 |---|---|
-| The new tab in front | `new <url> --foreground` |
+| The new tab in front | `new <url> --foreground` (needs `allowFocus`) |
 | Briefly activate, then return (for sites that need a visible tab) | `--activate` on `shot` or `--cdp` input |
 | Switch to a tab for good | `activate <tabId> --force` (without `--force`, an agent's `activate` only keeps the tab "focused" via CDP and never moves your tab) |
 

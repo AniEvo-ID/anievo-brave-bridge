@@ -178,7 +178,7 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
     };
     delete env.BRAVE_BRIDGE_SESSION;
 
-    writeFileSync(configPath, JSON.stringify({ defaultGroup: "Antigravity" })); // config lama harus termigrasi
+    writeFileSync(configPath, JSON.stringify({ defaultGroup: "Antigravity", allowFocus: true })); // config lama harus termigrasi
     const fixture = await createFixtureServer(bridgePort);
     const serverLogs = [];
     const serverProc = spawn(process.execPath, [BRIDGE, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -492,6 +492,21 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         const followed = await openChild(["click", "#blank"]);
         assert.equal(followed.active, followed.child);
         await cli(["activate", String(userTabId), "--tabId", String(userTabId), "--force"]);
+
+        // Default (allowFocus tidak true): flag agent apa pun tidak boleh memindah tab/window user.
+        const openCfg = readFileSync(configPath, "utf8");
+        writeFileSync(configPath, JSON.stringify({ ...JSON.parse(openCfg), allowFocus: false }));
+        const activeId = async () => (await listTabs()).find((x) => x.active).id;
+        const forced = await cli(["activate", tab, "--tabId", tab, "--force", "--json"]);
+        assert.equal(forced.code, 0, forced.err);
+        assert.equal(await activeId(), userTabId, "activate --force memindahkan tab user");
+        const fg = JSON.parse((await cli(["new", "about:blank", "--foreground", "--json"])).out);
+        assert.equal(await activeId(), userTabId, "new --foreground memindahkan tab user");
+        await cli(["close", String(fg.tabId), "--tabId", String(fg.tabId)]);
+        const win = await cli(["window", "--state", "normal"]);
+        assert.notEqual(win.code, 0);
+        assert.match(win.err, /Diblokir/);
+        writeFileSync(configPath, openCfg);
 
         // Extension popup page exists, renders title, and is protected against script injection.
         const pinnedExtId = JSON.parse(readFileSync(configPath, "utf8")).extId;
