@@ -187,6 +187,8 @@ node brave-bridge.mjs close-group --all-sessions                   # bersihin se
 
 ### Kerja di background (fokus user aman)
 
+Default-nya layar kamu **terkunci** dari agent: `--foreground`, `--activate`, `activate --force`, dan `window --state/--width/...` diabaikan atau ditolak, kecuali kamu set `"allowFocus": true` di `config.json`.
+
 Tab baru **selalu dibuka di background** dan semua command jalan tanpa ngaktifin tab itu. Ini termasuk input trusted `--cdp` dan screenshot, bahkan waktu window Brave lagi di-minimize. Jadi lu bisa tetap kerja di tab lu sendiri sementara agent jalan di tab group-nya.
 
 | Mau | Pakai |

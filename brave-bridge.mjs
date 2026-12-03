@@ -23,7 +23,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.9";
+const VERSION = "2.6.10";
 const PROTOCOL = 2;
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
@@ -67,7 +67,7 @@ const EXT_HINT =
     "(kalau baru update file extension: klik Reload di kartu extension-nya).";
 
 // ---------------------------------------------------------------- config
-const DEFAULT_CONFIG = { defaultGroup: "AniEvo-Bridge", defaultColor: "purple", guard: true, extId: null };
+const DEFAULT_CONFIG = { defaultGroup: "AniEvo-Bridge", defaultColor: "purple", guard: true, allowFocus: false, extId: null };
 
 function loadConfig(create = false) {
     let cfg = {};
@@ -352,6 +352,22 @@ function startServer() {
             f.__guardGroup = baseGroup;
             if (sess) f.__sessionGroup = sessGroup;
 
+            // Layar user milik user: prompt/flag agent tidak boleh menarik tab atau window, kecuali config allowFocus: true.
+            let blockedFocus = false;
+            if (loadConfig().allowFocus !== true) {
+                if (lc === "window" && (f.state || f.width || f.height || f.left || f.top)) {
+                    return send(res, 403, { ok: false, error: "Diblokir: mengubah window Brave bisa memunculkannya di depan user. Tidak perlu: activate <tabId> sudah membuat tab ter-render di background." });
+                }
+                const on = (v) => v !== undefined && v !== false && v !== "false";
+                blockedFocus = on(f.foreground) || on(f.activate) || (lc === "activate" && on(f.force));
+                delete f.foreground;
+                delete f.activate;
+                if (lc === "activate") {
+                    delete f.force;
+                    f.__guard = true;
+                }
+            }
+
             if (lc === "close-mine" || lc === "close-mine-all") {
                 const items = [...mine.values()];
                 if (f["dry-run"]) return send(res, 200, { ok: true, result: { dryRun: true, wouldClose: items } });
@@ -370,6 +386,11 @@ function startServer() {
             const out = await relay(c, args, f, timeout);
             if (out.ok) {
                 const r = out.result;
+                // Tab baru yang minta --foreground tetap di background, tapi langsung dibuat "fokus" supaya ter-render.
+                if (blockedFocus && createsNewTab && r && r.tabId !== undefined) {
+                    await relay("activate", [r.tabId], { tabId: r.tabId, __guard: true, __guardGroup: baseGroup }, timeout);
+                }
+                if (blockedFocus && r && typeof r === "object") r.focusBlocked = "tab/window user tidak dipindah; jangan dipaksa lewat OS";
                 if (createsNewTab && r && r.tabId !== undefined) {
                     mine.set(String(r.tabId), { id: r.tabId, url: r.url || "", title: r.title || "", groupId: r.groupId ?? null, group: r.group ?? null, at: Date.now() });
                 }
