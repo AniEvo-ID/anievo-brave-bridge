@@ -256,7 +256,7 @@ node brave-bridge.mjs close-mine --dry-run              # tabs this server run c
 
 ### Staying in the background
 
-Agent tabs never hold a run hostage: `beforeunload` ("Leave site?") prompts are disarmed on tabs in an `AniEvo-Bridge*` group, and agent tabs older than 2 hours are closed automatically. `/health` reports `lastCmdAgoMs` so schedulers can tell a stuck run from a busy one.
+Agent tabs never hold a run hostage: `beforeunload` ("Leave site?") prompts are disarmed on tabs in an `AniEvo-Bridge*` group, and agent tabs older than `maxTabAgeMin` (default 120, `0` = off, set in `config.json`) are closed automatically. `/health` reports `lastCmdAgoMs` so schedulers can tell a stuck run from a busy one.
 
 Your screen is locked against agents by default: `--foreground`, `--activate`, `activate --force` and `window --state/--width/...` are ignored or refused. A tab that asked for the foreground is kept "focused" through CDP instead. To allow them, set `"allowFocus": true` in `config.json`.
 

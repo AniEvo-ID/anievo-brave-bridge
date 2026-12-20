@@ -158,7 +158,7 @@ window.getData = async () => { await new Promise((r) => setTimeout(r, 80)); retu
     });
 }
 
-test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and MCP", { timeout: 120000 }, async (t) => {
+test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and MCP", { timeout: 240000 }, async (t) => {
     const tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), "bb-ci-")));
     const bridgePort = await freePort();
     const configPath = path.join(tmp, "config.json");
@@ -585,6 +585,24 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.equal(allLeft.length, 0);
         const userStillAlive = JSON.parse((await cli(["tabs", "--json"])).out).some((x) => x.id === userTabId);
         assert.equal(userStillAlive, true);
+    });
+
+    await t.test("tab agent yang lewat maxTabAgeMin disapu, tab user tidak", async () => {
+        const listTabs = async () => JSON.parse((await cli(["tabs", "--json"])).out);
+        const cfg0 = readFileSync(configPath, "utf8");
+        const old = JSON.parse((await cli(["new", `${fixture.url}/`, "--session", "sweep", "--json"])).out);
+        writeFileSync(configPath, JSON.stringify({ ...JSON.parse(cfg0), maxTabAgeMin: 0.02 }));
+        try {
+            let gone = false;
+            for (let i = 0; i < 40 && !gone; i++) { // alarm keepalive jalan tiap ~1 menit
+                await sleep(2500);
+                gone = !(await listTabs()).some((x) => x.id === old.tabId);
+            }
+            assert.equal(gone, true, "tab agent tua tidak disapu");
+            assert.equal((await listTabs()).some((x) => x.id === userTabId), true, "tab user ikut disapu");
+        } finally {
+            writeFileSync(configPath, cfg0);
+        }
     });
 
     // --------------------------------------------------------- 3. MCP stdio server (via plugin mcp_config.json bootstrapper)
