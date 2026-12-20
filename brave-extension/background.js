@@ -1424,7 +1424,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
+// Run agent yang macet menahan lock sosmed berjam-jam. Dua penyebabnya ditutup di sini:
+// 1) dialog "Leave site?" (beforeunload) membekukan tab, 2) tab agent yang ditinggal terbuka tanpa batas.
+const MAX_AGENT_TAB_MS = 2 * 60 * 60 * 1000; // sama dengan jeda jadwal 2 jam; shortcut: konstanta, ubah di sini kalau perlu
+const noUnload = () => {
+    if (window.__bbNoUnload) return;
+    window.__bbNoUnload = 1;
+    window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), true);
+    try {
+        Object.defineProperty(window, "onbeforeunload", { get: () => null, set: () => { }, configurable: true });
+    } catch { /* halaman mengunci properti */ }
+};
+async function agentTabs() {
+    const tabs = await chrome.tabs.query({});
+    const out = [];
+    for (const t of tabs) if (isAgentGroupTitle(await groupTitleOf(t), AGENT_GROUP)) out.push(t);
+    return out;
+}
+async function armTab(t) {
+    if (!/^https?:/.test(t.url || "")) return;
+    await chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, world: "MAIN", injectImmediately: true, func: noUnload }).catch(() => { });
+}
+chrome.tabs.onUpdated.addListener(async (id, info, t) => {
+    if (info.status !== "loading" && info.groupId === undefined) return;
+    if (isAgentGroupTitle(await groupTitleOf(t), AGENT_GROUP)) armTab(t);
+});
+async function sweepAgentTabs() {
+    const ages = await seedAges();
+    for (const t of await agentTabs()) {
+        await armTab(t);
+        const age = ages[`t:${t.id}`];
+        if (!t.active && age && Date.now() - age.at > MAX_AGENT_TAB_MS && !dbg.has(t.id)) await chrome.tabs.remove(t.id).catch(() => { });
+    }
+}
+
 chrome.alarms.onAlarm.addListener(connect);
+chrome.alarms.onAlarm.addListener((a) => a.name === "bridge-keepalive" && sweepAgentTabs());
 connect();
 try {
     chrome.alarms.create("bridge-keepalive", { periodInMinutes: 1 });

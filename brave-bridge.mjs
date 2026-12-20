@@ -23,7 +23,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.10";
+const VERSION = "2.6.11";
 const PROTOCOL = 2;
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
@@ -295,6 +295,7 @@ function startServer() {
         res.end(body);
     };
 
+    let lastCmdAt = 0;
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, `http://${HOST}:${PORT}`);
         vlog(`[req] ${req.method} ${url.pathname}`);
@@ -306,6 +307,7 @@ function startServer() {
         if (url.pathname === "/health") {
             return send(res, 200, {
                 ok: true,
+                lastCmdAgoMs: lastCmdAt ? Date.now() - lastCmdAt : null,
                 ext: extAlive(),
                 extVersion: ext ? ext.version : null,
                 server: VERSION,
@@ -327,6 +329,7 @@ function startServer() {
             } catch {
                 return send(res, 400, { ok: false, error: "JSON tidak valid" });
             }
+            lastCmdAt = Date.now(); // dipakai tasks/lock.mjs: lock tanpa aktivitas bridge dianggap mati
             const { cmd: c, args = [], flags: f = {}, timeout } = data;
             if (!c) return send(res, 400, { ok: false, error: "cmd kosong" });
             const lc = String(c).toLowerCase();
