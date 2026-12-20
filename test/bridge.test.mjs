@@ -139,6 +139,10 @@ window.getData = async () => { await new Promise((r) => setTimeout(r, 80)); retu
                 res.writeHead(200, { "content-type": "application/json" });
                 return res.end('{"pong":true}');
             }
+            if (req.url === "/unload") {
+                res.writeHead(200, { "content-type": "text/html" });
+                return res.end("<h1>unload</h1><script>window.onbeforeunload = (e) => { e.preventDefault(); e.returnValue = 'x'; };</script>");
+            }
             if (req.url === "/csp") {
                 res.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src 'nonce-abc'" });
                 return res.end(csp);
@@ -507,6 +511,13 @@ test("AniEvo Brave Bridge — security, CLI + extension E2E, session groups, and
         assert.notEqual(win.code, 0);
         assert.match(win.err, /Diblokir/);
         writeFileSync(configPath, openCfg);
+
+        // Dialog "Leave site?" tidak boleh menahan tab agent (run sosmed macet berjam-jam karena ini).
+        const un = JSON.parse((await cli(["new", `${fixture.url}/unload`, "--json"])).out);
+        await sleep(1500);
+        const armed = JSON.parse((await cli(["eval", "({ armed: window.__bbNoUnload === 1, handler: window.onbeforeunload })", "--tabId", String(un.tabId)])).out);
+        assert.deepEqual(armed, { armed: true, handler: null });
+        await cli(["close", String(un.tabId), "--tabId", String(un.tabId)]);
 
         // Extension popup page exists, renders title, and is protected against script injection.
         const pinnedExtId = JSON.parse(readFileSync(configPath, "utf8")).extId;
