@@ -1426,7 +1426,14 @@ chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
 // Run agent yang macet menahan lock sosmed berjam-jam. Dua penyebabnya ditutup di sini:
 // 1) dialog "Leave site?" (beforeunload) membekukan tab, 2) tab agent yang ditinggal terbuka tanpa batas.
-const MAX_AGENT_TAB_MS = 2 * 60 * 60 * 1000; // sama dengan jeda jadwal 2 jam; shortcut: konstanta, ubah di sini kalau perlu
+// Batas umur dibaca dari config.json (maxTabAgeMin lewat /health, 0 = sapuan mati); server mati = default 120 menit.
+async function maxTabAgeMs() {
+    try {
+        const h = await (await fetch(WS_URL.replace(/^ws:/, "http:").replace(/\/ws$/, "/health"), { signal: AbortSignal.timeout(2000) })).json();
+        if (Number.isFinite(h.maxTabAgeMin) && h.maxTabAgeMin >= 0) return h.maxTabAgeMin * 60000;
+    } catch { /* pakai default */ }
+    return 120 * 60000;
+}
 const noUnload = () => {
     if (window.__bbNoUnload) return;
     window.__bbNoUnload = 1;
@@ -1451,10 +1458,11 @@ chrome.tabs.onUpdated.addListener(async (id, info, t) => {
 });
 async function sweepAgentTabs() {
     const ages = await seedAges();
+    const max = await maxTabAgeMs();
     for (const t of await agentTabs()) {
         await armTab(t);
         const age = ages[`t:${t.id}`];
-        if (!t.active && age && Date.now() - age.at > MAX_AGENT_TAB_MS && !dbg.has(t.id)) await chrome.tabs.remove(t.id).catch(() => { });
+        if (max > 0 && !t.active && age && Date.now() - age.at > max && !dbg.has(t.id)) await chrome.tabs.remove(t.id).catch(() => { });
     }
 }
 

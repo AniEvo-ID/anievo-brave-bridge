@@ -23,7 +23,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "2.6.11";
+const VERSION = "2.6.12";
 const PROTOCOL = 2;
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRAVE_BRIDGE_PORT || 8787);
@@ -67,7 +67,7 @@ const EXT_HINT =
     "(kalau baru update file extension: klik Reload di kartu extension-nya).";
 
 // ---------------------------------------------------------------- config
-const DEFAULT_CONFIG = { defaultGroup: "AniEvo-Bridge", defaultColor: "purple", guard: true, allowFocus: false, extId: null };
+const DEFAULT_CONFIG = { defaultGroup: "AniEvo-Bridge", defaultColor: "purple", guard: true, allowFocus: false, maxTabAgeMin: 120, extId: null };
 
 function loadConfig(create = false) {
     let cfg = {};
@@ -308,6 +308,7 @@ function startServer() {
             return send(res, 200, {
                 ok: true,
                 lastCmdAgoMs: lastCmdAt ? Date.now() - lastCmdAt : null,
+                maxTabAgeMin: loadConfig().maxTabAgeMin ?? 120,
                 ext: extAlive(),
                 extVersion: ext ? ext.version : null,
                 server: VERSION,
